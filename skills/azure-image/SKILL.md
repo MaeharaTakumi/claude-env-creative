@@ -9,6 +9,8 @@ description: Generate images (PNG) with the Azure image model. Use whenever the 
 
 - 引数: `-s` サイズ (既定 1024x1536。1024x1024, 1536x1024 など)、`-q` 品質 (low/medium/high、既定 medium)、
   `-n` 枚数、`-m` デプロイ名、`--extra '{"background":"transparent"}'` そのほかの API の項目、`--timeout` 秒
+- `-i` 元画像のパス (複数可)。指定すると編集 API (`/edits`) で、元画像をもとに画像を作る。
+  構図を残して雰囲気を変える、複数画像の要素を組み合わせる、などに使う (例: `... "夕焼けにする" -i 元.png -o 新.png`)
 - 長い指示文はファイルに書いて `--prompt-file 指示文.txt`
 - 指示文は英語で具体的に書く。ユーザーが指定したサイズ・品質・枚数を引数で渡す
 - 既存のキャラクター・他社の素材に似せず、オリジナルのものを描かせる
