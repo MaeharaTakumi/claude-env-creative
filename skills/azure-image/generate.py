@@ -1,10 +1,10 @@
-"""Azure の画像生成モデルで PNG を作る (使い方は同じフォルダの SKILL.md)
+"""Azure の画像生成モデルで画像を作る (使い方は同じフォルダの SKILL.md)
 
-入力画像 (-i) を渡すと、それを元に画像を作る (編集 API)。
+入力画像 (-i) を渡すと、それを元に画像を作る (編集 API)。マスク (--mask) で描き直す範囲を絞れる。
 認証ヘッダーはプロキシが付けるので、ここでは付けない (キーを置かない)。
 URL とデプロイ名は環境変数 (cloud environment の設定) から読む。
 """
-import argparse, base64, json, mimetypes, os, urllib.error, urllib.request, uuid
+import argparse, base64, json, mimetypes, os, sys, time, urllib.error, urllib.request, uuid
 from pathlib import Path
 
 # ===== パラメータ (既定値。URL 以外はコマンドの引数で上書きできる) =====
@@ -12,18 +12,22 @@ URL = os.environ["AZURE_IMAGE_URL"]           # 生成 API の URL (環境変数
 EDIT_URL = URL.replace("/images/generations", "/images/edits")  # 画像を入力するときの API の URL
 DEPLOYMENT = os.environ["AZURE_IMAGE_MODEL"]  # デプロイ名 (環境変数)
 IMAGE_FIELD = "image[]"             # 入力画像を送る項目名 (複数枚まとめて送れる)
+MASK_FIELD = "mask"                 # マスクを送る項目名
+FORMATS = {".png": "png", ".jpg": "jpeg", ".jpeg": "jpeg"}  # 保存先の拡張子 → API の出力形式
 SIZE = "1024x1536"                  # 画像サイズ
 QUALITY = "medium"                  # 品質 (low / medium / high)
 COUNT = 1                           # 生成する枚数
 OUTPUT = "image.png"                # 保存先 (2枚以上は _1, _2 … を付ける)
 TIMEOUT_SEC = 300                   # 応答待ちの上限 (秒)
+RETRY_MAX = 3                       # 回数制限 (429) で待ってやり直す回数
+RETRY_WAIT_SEC = 60                 # やり直すまで待つ秒数 (API が指定しないとき)
 
 
 def parse_args():
     """
-    機能: コマンドの引数を読む
+    機能: コマンドの引数を読み、組み合わせを確かめる
     入力: なし (sys.argv)
-    出力: argparse.Namespace (指示文・入力画像・各パラメータ)
+    出力: argparse.Namespace (指示文・入力画像・マスク・各パラメータ)
     """
     p = argparse.ArgumentParser(description="Azure の画像生成")
     # 指示文は引数かファイルのどちらか一方
@@ -33,14 +37,23 @@ def parse_args():
     # 入力画像は -i を繰り返して複数枚渡せる
     p.add_argument("-i", "--image", type=Path, action="append", default=[],
                    help="入力画像 (繰り返し指定で複数枚)")
-    p.add_argument("-o", "--output", type=Path, default=Path(OUTPUT))
+    p.add_argument("--mask", type=Path, help="マスク (透明な部分だけ描き直す。-i が要る)")
+    p.add_argument("-o", "--output", type=Path, default=Path(OUTPUT),
+                   help=f"保存先 (拡張子 {' '.join(FORMATS)} で形式が決まる)")
     p.add_argument("-s", "--size", default=SIZE)
     p.add_argument("-q", "--quality", default=QUALITY)
     p.add_argument("-n", "--count", type=int, default=COUNT)
     p.add_argument("-m", "--model", default=DEPLOYMENT)
     p.add_argument("--extra", type=json.loads, default={}, help="追加の項目 (JSON)")
     p.add_argument("--timeout", type=int, default=TIMEOUT_SEC)
-    return p.parse_args()
+    args = p.parse_args()
+    # 保存先の拡張子は API が出せる形式に限る
+    if args.output.suffix.lower() not in FORMATS:
+        p.error(f"保存先の拡張子は {' '.join(FORMATS)} のどれかにする")
+    # マスクは入力画像の描き直す範囲なので、入力画像が要る
+    if args.mask and not args.image:
+        p.error("--mask には -i (入力画像) が要る")
+    return args
 
 
 def json_request(url, body):
@@ -81,21 +94,27 @@ def multipart_request(url, body, files):
         headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
 
 
-def fetch_images(req, timeout):
+def call_api(req, timeout):
     """
-    機能: API を呼び出して画像を受け取る
+    機能: API を呼び出す。回数制限 (429) なら待ってやり直す
     入力: req     送るリクエスト (urllib.request.Request)
           timeout 応答待ちの上限 (秒)
-    出力: 画像のバイト列 (PNG) のリスト。断られたら理由を出して終わる
+    出力: 応答 (dict。data に画像、size に実際のサイズ、usage にトークン数)。
+          断られたら理由を出して終わる
     """
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as res:
-            data = json.load(res)["data"]
-    except urllib.error.HTTPError as e:
-        # urllib は API が返した理由 (本文) を出さないので、ここで出す
-        raise SystemExit(f"API がエラーを返しました ({e.code}): {e.read().decode()}")
-    # Base64 の画像をバイト列に戻す
-    return [base64.b64decode(d["b64_json"]) for d in data]
+    for attempt in range(RETRY_MAX + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as res:
+                return json.load(res)
+        except urllib.error.HTTPError as e:
+            # 回数制限なら、API が指定した秒数だけ待ってやり直す
+            if e.code == 429 and attempt < RETRY_MAX:
+                wait = int(e.headers.get("Retry-After", RETRY_WAIT_SEC))
+                print(f"回数制限のため {wait} 秒待ってやり直します", file=sys.stderr)
+                time.sleep(wait)
+                continue
+            # それ以外は、urllib が出さない理由 (応答の本文) を出して終わる
+            raise SystemExit(f"API がエラーを返しました ({e.code}): {e.read().decode()}")
 
 
 def output_paths(output, count):
@@ -113,15 +132,19 @@ def output_paths(output, count):
 args = parse_args()
 # 指示文を決める (ファイル指定ならその中身)
 prompt = args.prompt_file.read_text() if args.prompt_file else args.prompt
-# リクエスト本文 (--extra の項目は後から足して上書きできる)
+# リクエスト本文 (出力形式は保存先の拡張子から。--extra の項目は後から足して上書きできる)
 body = {"model": args.model, "prompt": prompt, "size": args.size,
-        "quality": args.quality, "n": args.count, **args.extra}
+        "quality": args.quality, "n": args.count,
+        "output_format": FORMATS[args.output.suffix.lower()], **args.extra}
 # 入力画像があれば編集 API (multipart)、無ければ生成 API (JSON) に送る
-req = (multipart_request(EDIT_URL, body, [(IMAGE_FIELD, p) for p in args.image])
-       if args.image else json_request(URL, body))
-images = fetch_images(req, args.timeout)
-# 生成した画像を保存する
+files = [(IMAGE_FIELD, p) for p in args.image]
+if args.mask:
+    files.append((MASK_FIELD, args.mask))
+req = multipart_request(EDIT_URL, body, files) if files else json_request(URL, body)
+res = call_api(req, args.timeout)
+# 生成した画像 (Base64) をバイト列に戻して保存する
 args.output.parent.mkdir(parents=True, exist_ok=True)
-for path, img in zip(output_paths(args.output, len(images)), images):
-    path.write_bytes(img)
+for path, d in zip(output_paths(args.output, len(res["data"])), res["data"]):
+    path.write_bytes(base64.b64decode(d["b64_json"]))
     print(f"保存しました: {path}")
+print(f"サイズ {res['size']}、使ったトークン {res['usage']['total_tokens']}")
