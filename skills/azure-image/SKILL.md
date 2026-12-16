@@ -1,6 +1,6 @@
 ---
 name: azure-image
-description: Generate images (PNG) with the Azure image model. Use whenever the user asks to create, draw or generate an image, picture, illustration, icon or asset.
+description: Generate or edit images (PNG) with the Azure image model, optionally from input images. Use whenever the user asks to create, draw, generate or edit an image, picture, illustration, icon or asset.
 ---
 
 # Azure の画像生成
@@ -10,6 +10,9 @@ description: Generate images (PNG) with the Azure image model. Use whenever the 
 - 引数: `-s` サイズ (既定 1024x1536。1024x1024, 1536x1024 など)、`-q` 品質 (low/medium/high、既定 medium)、
   `-n` 枚数、`-m` デプロイ名、`--extra '{"background":"transparent"}'` そのほかの API の項目、`--timeout` 秒
 - 長い指示文はファイルに書いて `--prompt-file 指示文.txt`
+- 画像を元に作る・直すときは `-i 入力.png` (PNG・JPEG。`-i` を繰り返して複数枚)。
+  指示文で各画像の扱いを書く (例 "Use the character from the first image in the scene of the second")。
+  入力の縦横比を保つなら `-s auto`
 - 指示文は英語で具体的に書く。ユーザーが指定したサイズ・品質・枚数を引数で渡す
 - 既存のキャラクター・他社の素材に似せず、オリジナルのものを描かせる
 - 保存先は作業フォルダ内 (成果物) かスクラッチパッド (試し) にし、SendUserFile で見せる

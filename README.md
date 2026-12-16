@@ -5,7 +5,7 @@ Claude Code の個人設定とスキル。`install.sh` で `~/.claude` に配置
 | ファイル | 内容 |
 | --- | --- |
 | `CLAUDE.md` | 個人用の指示 (日本語で応答・コーディング規則)。`~/.claude/CLAUDE.md` に置く |
-| `skills/azure-image/` | Azure の画像生成モデルで画像を作るスキル |
+| `skills/azure-image/` | Azure の画像生成モデルで画像を作るスキル (入力画像を元にした生成・編集にも対応) |
 | `install.sh` | 上の2つを `~/.claude` に配置する (同じ名前のものは上書き) |
 
 ## cloud environment での使い方
