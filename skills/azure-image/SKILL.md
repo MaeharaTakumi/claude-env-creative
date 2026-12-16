@@ -20,3 +20,4 @@ description: Generate or edit images (PNG) with the Azure image model, optionall
 - 必要な環境変数: `AZURE_IMAGE_URL` (API の URL)、`AZURE_IMAGE_MODEL` (デプロイ名)。
   無ければ、cloud environment に設定するようユーザーに伝える
 - キーはプロキシが付ける (環境の network secret)。401・404 なら環境が違う可能性を伝える
+- 400 などは表示された理由 (サイズの指定・内容の制限など) を読み、直せるものは直して再実行する

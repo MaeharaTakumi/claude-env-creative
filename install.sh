@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# dotclaude の中身を ~/.claude に配置する (何度実行してもよい)
+# このリポジトリの個人設定とスキルを ~/.claude に配置する (何度実行してもよい)
 set -euo pipefail
 
 # ===== パラメータ =====
@@ -10,4 +10,4 @@ DEST="${CLAUDE_HOME:-$HOME/.claude}"  # 配置先
 mkdir -p "$DEST/skills"
 cp "$SRC/CLAUDE.md" "$DEST/CLAUDE.md"
 cp -r "$SRC/skills/." "$DEST/skills/"
-echo "dotclaude を配置しました: $DEST"
+echo "個人設定とスキルを配置しました: $DEST"

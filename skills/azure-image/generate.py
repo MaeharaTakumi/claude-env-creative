@@ -4,7 +4,7 @@
 認証ヘッダーはプロキシが付けるので、ここでは付けない (キーを置かない)。
 URL とデプロイ名は環境変数 (cloud environment の設定) から読む。
 """
-import argparse, base64, json, mimetypes, os, urllib.request, uuid
+import argparse, base64, json, mimetypes, os, urllib.error, urllib.request, uuid
 from pathlib import Path
 
 # ===== パラメータ (既定値。URL 以外はコマンドの引数で上書きできる) =====
@@ -86,10 +86,14 @@ def fetch_images(req, timeout):
     機能: API を呼び出して画像を受け取る
     入力: req     送るリクエスト (urllib.request.Request)
           timeout 応答待ちの上限 (秒)
-    出力: 画像のバイト列 (PNG) のリスト
+    出力: 画像のバイト列 (PNG) のリスト。断られたら理由を出して終わる
     """
-    with urllib.request.urlopen(req, timeout=timeout) as res:
-        data = json.load(res)["data"]
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as res:
+            data = json.load(res)["data"]
+    except urllib.error.HTTPError as e:
+        # urllib は API が返した理由 (本文) を出さないので、ここで出す
+        raise SystemExit(f"API がエラーを返しました ({e.code}): {e.read().decode()}")
     # Base64 の画像をバイト列に戻す
     return [base64.b64decode(d["b64_json"]) for d in data]
 
